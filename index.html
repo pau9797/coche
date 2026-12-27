@@ -56,7 +56,7 @@ body.navegando #navPanel{display:block}body.navegando .c2,body.navegando .c3{dis
 .dst{background:none;border:none}.dst-pin{width:26px;height:26px;border-radius:50% 50% 50% 0;background:var(--or);transform:rotate(-45deg);border:3px solid #fff;box-shadow:0 4px 10px #0006}
 .c2{position:relative}#results{display:none;position:absolute;left:18px;right:18px;top:118px;bottom:10px;z-index:20;background:var(--bg);overflow:auto}
 .rs{display:block;width:100%;text-align:left;border:none;border-bottom:1px solid var(--ln2);background:none;padding:11px 0}.rs b{display:block;font-size:16px}.rs span{font-size:12px;color:var(--mu)}.rs-x{color:var(--or);font-weight:700;border:none}.rs-empty{padding:14px 0;color:var(--mu)}
-#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:10px 18px;border-radius:999px;font-weight:700;font-size:14px;opacity:0;transition:.3s;z-index:2000;pointer-events:none}#toast.show{opacity:1}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);max-width:92vw;text-align:center;background:var(--tx);color:var(--bg);padding:10px 18px;border-radius:999px;font-weight:700;font-size:14px;opacity:0;transition:.3s;z-index:2000;pointer-events:none}#toast.show{opacity:1}
 @media (orientation:portrait){.app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto auto;overflow:auto;height:auto;min-height:100%}html,body{overflow:auto}.col{border-right:none;border-bottom:1px solid var(--ln)}#kmh{font-size:90px}.apps{grid-template-rows:none;grid-template-columns:1fr 1fr}.ap{min-height:64px}#navPanel{grid-column:1;grid-row:3;height:70vh}}
 </style></head>
 <body data-max="180" data-demo="0">
@@ -120,8 +120,8 @@ body.navegando #navPanel{display:block}body.navegando .c2,body.navegando .c3{dis
     const b=$('bar');if(b)b.style.width=(p*100)+'%'}
   window.__vel=vel;vel(0);
   let pos=null;
-  if('geolocation' in navigator){navigator.geolocation.watchPosition(p=>{pos=p.coords;set('gps','GPS ✓');if(/[?&]sim=1/.test(location.search))return;if(window.__navPos)window.__navPos(p.coords.latitude,p.coords.longitude,p.coords.speed,p.coords.heading);else vel(p.coords.speed!=null?p.coords.speed*3.6:0);if(!window._c){window._c=1;clima(pos.latitude,pos.longitude)}},
-    ()=>{set('gps','Activa la ubicación');if(!window._c){window._c=1;clima(39.47,-0.38)}},{enableHighAccuracy:true,maximumAge:1000,timeout:20000})}
+  if('geolocation' in navigator){navigator.geolocation.watchPosition(p=>{pos=p.coords;window.__lastPos=p.coords;set('gps','GPS ✓');if(/[?&]sim=1/.test(location.search))return;if(window.__navPos)window.__navPos(p.coords.latitude,p.coords.longitude,p.coords.speed,p.coords.heading);else vel(p.coords.speed!=null?p.coords.speed*3.6:0);if(!window._c){window._c=1;clima(pos.latitude,pos.longitude)}},
+    err=>{window.__gpsErr=err.code;set('gps',err.code===1?'Chrome no tiene permiso de ubicación':'Buscando señal GPS…');if(!window._c){window._c=1;clima(39.47,-0.38)}},{enableHighAccuracy:true,maximumAge:1000,timeout:20000})}
   const W={0:['☀','Despejado'],1:['🌤','Poco nuboso'],2:['⛅','Nubes y claros'],3:['☁','Nublado'],45:['🌫','Niebla'],48:['🌫','Niebla'],51:['🌦','Llovizna'],53:['🌦','Llovizna'],55:['🌦','Llovizna'],61:['🌧','Lluvia'],63:['🌧','Lluvia'],65:['🌧','Lluvia fuerte'],71:['🌨','Nieve'],80:['🌦','Chubascos'],81:['🌦','Chubascos'],82:['⛈','Chubascos'],95:['⛈','Tormenta']};
   async function clima(la,lo){try{const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&current=temperature_2m,weather_code`);const c=(await r.json()).current,w=W[c.weather_code]||['·',''];set('cIco',w[0]);set('cTemp',Math.round(c.temperature_2m)+'°');set('cTxt',w[1])}catch(e){}
     setTimeout(()=>clima(pos?pos.latitude:la,pos?pos.longitude:lo),15*60000)}
@@ -235,9 +235,22 @@ async function fetchRoute(from,to){
   rt.legs[0].steps.filter((s,i,a)=>i===0||i===a.length-1||!(s.maneuver.type==='new name'||(s.maneuver.type==='continue'&&(s.maneuver.modifier||'straight')==='straight'))).forEach(s=>{const loc=[s.maneuver.location[1],s.maneuver.location[0]];let best=k,bd=1e9;for(let i=k;i<Math.min(pts.length,k+4000);i++){const d=dist(pts[i],loc);if(d<bd){bd=d;best=i}if(bd<1)break}k=best;steps.push(Object.assign(instr(s),{idx:best}))});
   return {pts,cum,steps,total:cum[cum.length-1],dur:rt.duration};
 }
+function getPos(ms){return new Promise(res=>{
+  if(me)return res(me);
+  const lp=window.__lastPos;if(lp){me=[lp.latitude,lp.longitude];last=me;return res(me)}
+  if(!('geolocation' in navigator))return res(null);
+  let done=false;const fin=v=>{if(!done){done=true;res(v)}};
+  const ok=p=>{me=[p.coords.latitude,p.coords.longitude];last=me;fin(me)};
+  const ko=e=>{window.__gpsErr=e.code;if(e.code===1)fin(null)};
+  navigator.geolocation.getCurrentPosition(ok,ko,{enableHighAccuracy:false,timeout:ms,maximumAge:120000});
+  navigator.geolocation.getCurrentPosition(ok,ko,{enableHighAccuracy:true,timeout:ms,maximumAge:30000});
+  setTimeout(()=>fin(me),ms+500);
+})}
+function gpsMsg(){return window.__gpsErr===1?'Chrome no tiene permiso de ubicación: toca el candado de la barra → Permisos → Ubicación → Permitir':'Sin señal GPS todavía. Ponte en el exterior o espera unos segundos'}
 async function start(dest){
   clearTimeout(finT);
-  if(!me){toast('Esperando GPS… activa la ubicación');return}
+  if(!me){toast('Buscando tu ubicación…');await getPos(15000)}
+  if(!me){toast(gpsMsg());return}
   document.body.classList.add('navegando');setTimeout(()=>map&&map.invalidateSize(),350);
   $('nTxt').textContent='Calculando ruta…';$('nDist').textContent='';$('nArrow').textContent='…';
   try{
@@ -279,7 +292,7 @@ function progress(p,first){
   if(dNext<400&&dNext>150&&!route.spoken[key+'a']){route.spoken[key+'a']=1;say(`En ${fmtD(dNext).replace('m','metros')}, ${s.txt.toLowerCase()}`)}
   else if(dNext<=60&&!route.spoken[key+'b']){route.spoken[key+'b']=1;say(s.txt)}
 }
-function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),2600)}
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),t.length>40?6000:2600)}
 window.__toast=toast;
 
 /* ---------- simulador (?sim=1) para probar sin coche ---------- */
@@ -297,7 +310,7 @@ if(SIM){
       onPos(a[0]+(c[0]-a[0])*t,a[1]+(c[1]-a[1])*t,50/3.6,null)},1500);
   };
 }
-function boot(){if(window.L){initMap();if(SIM&&me)onPos(me[0],me[1],0,null)}else setTimeout(boot,300)}
+function boot(){if(window.L){if(!SIM)getPos(20000).then(p=>{if(p)onPos(p[0],p[1],0,null)});initMap();if(SIM&&me)onPos(me[0],me[1],0,null)}else setTimeout(boot,300)}
 boot();
 })();
 
